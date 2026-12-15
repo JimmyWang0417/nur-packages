@@ -167,6 +167,14 @@
     asset = "";
   }
   {
+    attribute = "hdx";
+    file = "pkgs/hdx/default.nix";
+    owner = "chawyehsu";
+    repo = "hdx";
+    kind = "github-asset";
+    asset = "hdx-x86-64-pc-windows-msvc.zip";
+  }
+  {
     attribute = "deveco-studio";
     file = "pkgs/deveco-studio/default.nix";
     owner = "alex3236";
