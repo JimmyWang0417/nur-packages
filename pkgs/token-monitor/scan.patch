@@ -1,0 +1,98 @@
+--- a/src/shared/providers/codex/sessionMetadata.js
++++ b/src/shared/providers/codex/sessionMetadata.js
+@@ -6,6 +6,7 @@
+ const { findCodexSessionFiles, codexSessionFile, codexHomeDir, codexSessionHomes } = require('../../sessionFiles');
+ const t3SessionMetadata = require('../../t3/sessionMetadata');
+ const { expandHomePath, t3HomeDir, discoverT3DbPaths } = t3SessionMetadata;
++const { withTranscriptRead } = require('./transcript');
+ const { nativeIdForFile } = require('./sessionIdentity');
+ const { shouldReadSessionContext } = require('../../sessionContext');
+ const { normalizeReasoningEffort } = require('../../sessionLive');
+@@ -276,7 +277,7 @@
+     return turnEnded === undefined ? decorated : { ...decorated, turnEnded };
+   };
+   for (const [sessionId, filePath] of filesForSessionIds(sessionIds, context)) {
+-    result.set(sessionId, decorate(sessionId, filePath));
++    result.set(sessionId, withTranscriptRead(filePath, () => decorate(sessionId, filePath)));
+   }
+   return result;
+ }
+--- a/src/shared/providers/codex/transcript.js
++++ b/src/shared/providers/codex/transcript.js
+@@ -12,18 +12,49 @@
+   return String(file).endsWith('.jsonl.zst');
+ }
+
++// Metadata, identity and current-turn readers walk a single rollout
++// synchronously. Share its immutable bytes only for that call. Never retain
++// transcript text between sessions, ticks, workers or detail requests.
++// An unchanged archived file that exhausted the output budget cannot
++// succeed on the next scan. Only memoize this deterministic outcome.
++// Keep no paths or input bytes, and never memoize transient read errors.
++const overBudget = new Map();
++let current = null;
++function withTranscriptRead(file, run) {
++  if (!isCompressedCodexTranscript(file)) return run();
++  const previous = current;
++  current = { file };
++  try { return run(); }
++  finally { current = previous; }
++}
++
++function signature(stat) {
++  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
++}
++
+ // Node's synchronous decoder stops after one frame. Consume every frame, with
+ // one total output budget and a bounded decoder window, rather than silently
+ // reading only the first frame or accepting a corrupt/partial transcript.
+ function readCompressedCodexTranscript(file, { fs: fsApi = fs } = {}) {
+   let fd;
++  let key;
+   try {
+     fd = fsApi.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+-    const stat = fsApi.fstatSync(fd);
++    const slot = current?.file === file && fsApi === fs ? current : null;
++    const stat = fsApi === fs ? fsApi.fstatSync(fd, { bigint: true }) : fsApi.fstatSync(fd);
+     if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_COMPRESSED_BYTES) {
+       throw new Error('Compressed Codex transcript exceeds the input budget or is empty');
+     }
+-    const input = Buffer.alloc(stat.size);
++    // Keep open, no-follow, input bounds and descriptor validation on
++    // every request, even when the decode can be reused.
++    key = fsApi === fs ? signature(stat) : null;
++    if (key && overBudget.has(key)) {
++      const error = new RangeError(overBudget.get(key));
++      error.code = 'ERR_BUFFER_TOO_LARGE';
++      throw error;
++    }
++    if (slot && slot.key === key) return slot.bytes;
++    const input = Buffer.alloc(Number(stat.size));
+     let read = 0;
+     while (read < input.length) {
+       const count = fsApi.readSync(fd, input, read, input.length - read, read);
+@@ -43,10 +74,22 @@
+       chunks.push(decoded);
+       length += decoded.length;
+     }
+-    return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, length);
++    const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, length);
++    if (slot && signature(fsApi.fstatSync(fd, { bigint: true })) === key) {
++      slot.key = key;
++      slot.bytes = bytes;
++    }
++    return bytes;
++  } catch (error) {
++    if (key && error.code === 'ERR_BUFFER_TOO_LARGE' && !overBudget.has(key)
++        && signature(fsApi.fstatSync(fd, { bigint: true })) === key) {
++      if (overBudget.size >= 128) overBudget.delete(overBudget.keys().next().value);
++      overBudget.set(key, error.message);
++    }
++    throw error;
+   } finally {
+     if (fd !== undefined) fsApi.closeSync(fd);
+   }
+ }
+
+-module.exports = { MAX_COMPRESSED_BYTES, MAX_DECODED_BYTES, isCompressedCodexTranscript, readCompressedCodexTranscript };
++module.exports = { withTranscriptRead, MAX_COMPRESSED_BYTES, MAX_DECODED_BYTES, isCompressedCodexTranscript, readCompressedCodexTranscript };

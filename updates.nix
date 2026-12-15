@@ -54,6 +54,14 @@
     asset = "ani-{version}-linux-x86_64.appimage";
   }
   {
+    attribute = "token-monitor";
+    file = "pkgs/token-monitor/sources.nix";
+    owner = "Javis603";
+    repo = "token-monitor";
+    kind = "github-asset";
+    asset = "Token-Monitor-{version}.AppImage";
+  }
+  {
     attribute = "claude-cage";
     file = "pkgs/claude-cage/default.nix";
     owner = "Lee-xeo";
