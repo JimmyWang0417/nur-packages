@@ -38,6 +38,8 @@
           deveco-emulator = deveco-command-line-tools.emulator;
           deveco-cli = pkgs.callPackage ./pkgs/deveco-cli { inherit deveco-command-line-tools; };
           deveco-testing-hypium = pkgs.callPackage ./pkgs/deveco-testing-hypium { inherit hdc; };
+          deveco-code-plugin = pkgs.callPackage ./pkgs/deveco-plugins { pname = "deveco-code-plugin"; };
+          deveco-ascf-plugin = pkgs.callPackage ./pkgs/deveco-plugins { pname = "deveco-ascf-plugin"; };
           ohpm-repo = pkgs.callPackage ./pkgs/ohpm-repo { };
         };
     in

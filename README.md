@@ -69,7 +69,7 @@ nix run .#token-monitor
 
 For command-line development, get **Command Line Tools for Linux (x86)** (CLT) from the [Huawei Download Center](https://developer.huawei.com/consumer/cn/download/). Only Studio also needs IDE resources from the Mac x86 archive. The launchers set Node, Java and SDK paths for their child processes and leave shell startup files alone.
 
-All entries are available through the flake and overlay. The public NUR set also contains `ohos-sdk` and `hokit`. Check the [pinned filenames and SHA-256 hashes](pkgs/deveco-studio/versions.json) and import the required ZIPs into the Nix store with their original names. With an existing `hdx` login you can use the download command below.
+All entries are available through the flake and overlay. The public NUR set also contains `ohos-sdk` and `hokit`. Check the [pinned filenames and SHA-256 hashes](pkgs/deveco-studio/versions.json) and import the required ZIPs into the Nix store with their original names. With an existing `hdx` login you can download CLT and Studio using the command below. Import the registry and plugin ZIPs separately.
 
 | Package or output | Huawei ZIP needed | Usage |
 | --- | --- | --- |
@@ -81,10 +81,14 @@ All entries are available through the flake and overlay. The public NUR set also
 | [`deveco-sdk`](pkgs/deveco-command-line-tools/sdk.nix) | CLT | HarmonyOS SDK with OpenHarmony and HMS under `share/sdk/default`. |
 | [`deveco-emulator`](pkgs/deveco-command-line-tools/emulator.nix) | CLT | Use `hemulator -license` to review terms. Device images are separate. |
 | [`deveco-testing-hypium`](pkgs/deveco-testing-hypium/default.nix) | CLT | Run UI tests with `hypium-python`. Includes an isolated Python environment and `hdc`. |
+| [`deveco-code-plugin`](pkgs/deveco-plugins/default.nix) | DevEco Code Plugin | Appears as CodeGenie in Studio. Includes the Linux x86_64 LanceDB binding. |
+| [`deveco-ascf-plugin`](pkgs/deveco-plugins/default.nix) | ASCF Plugin | ASCF Support in Studio provides atomic service templates and converts mini programs. |
 | [`ohpm-repo`](pkgs/ohpm-repo/default.nix) | ohpm-repo | Set up a private registry with `ohpm-repo install`. The service starts only on request. |
 | [`hdx`](pkgs/hdx/default.nix) | — | Optional download helper. The packaged Windows client runs through Wine. |
 | [`ohos-sdk`](pkgs/ohos-sdk/default.nix) | — | Public OpenHarmony SDK from NUR. Try `ohos-sdk clang --version` without a Huawei login. |
 | [`hokit`](pkgs/hokit/default.nix) | — | Launch `hokit` from NUR. It prefers `hdc` on PATH and requires unfree packages. |
+
+Both plugins are optional. The Linux port omits the Mac bundle’s copy of CodeGenie. Selecting ASCF uses a separate plugin directory so Studio can update its templates. See the [plugin installation guide](docs/接口.md#安装-studio-插件).
 
 ```bash
 nix run .#fetch-deveco -- --component cli

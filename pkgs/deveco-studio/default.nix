@@ -5,6 +5,8 @@
   stdenv,
   fetchurl,
   callPackage,
+  runCommand,
+  makeWrapper,
   bash,
   coreutils,
   findutils,
@@ -124,6 +126,50 @@ let
     priority = 6;
   };
 
+  # Keep plugin selection out of the IDE derivation.
+  withPlugins = plugins:
+    let
+      selected = lib.unique plugins;
+      ascf = lib.findFirst (p: p.pname == "deveco-ascf-plugin") null selected;
+      paths = lib.concatMapStringsSep ":" (p: "${p}/${p.pluginDir}") (lib.remove ascf selected);
+      # ASCF rewrites template icons using PathManager.getPluginsPath().
+      # Only its template files need to be writable. Stage them atomically
+      # outside the regular plugin directory and never replace user files.
+      setup = lib.optionalString (ascf != null) ''
+        root="''${XDG_DATA_HOME:-$HOME/.local/share}/nur-packages/deveco-studio/${builtins.baseNameOf ascf.outPath}"
+        if [[ ! -d "$root/ascf-support-plugin" ]]; then
+          (
+            umask 077
+            export PATH=${lib.makeBinPath [ coreutils ]}
+            mkdir -p "$root"
+            tmp=$(mktemp -d "$root.tmp.XXXXXXXX")
+            trap 'rm -rf "$tmp"' EXIT
+            src=${ascf}/${ascf.pluginDir}/lib
+            mkdir "$tmp/lib"
+            ln -s "$src"/*.jar "$tmp/lib/"
+            cp -R "$src/templates" "$tmp/lib/"
+            chmod -R u+rwX "$tmp/lib/templates"
+            mv -Tn "$tmp" "$root/ascf-support-plugin"
+          )
+        fi
+        set -- "-Didea.plugins.path=$root" "$@"
+      '';
+    in
+    if plugins == [ ] then assemble else
+    runCommand "deveco-studio-with-plugins-${version}" {
+      inherit meta version;
+      nativeBuildInputs = [ makeWrapper ];
+      passthru = assemble.passthru // { inherit plugins; };
+    } ''
+      mkdir -p "$out/bin" "$out/share/applications"
+      makeWrapper ${assemble}/bin/devecostudio "$out/bin/devecostudio" \
+        --run ${lib.escapeShellArg setup} \
+        ${lib.optionalString (paths != "") "--add-flag ${lib.escapeShellArg "-Dplugin.path=${paths}"}"}
+      substitute ${assemble}/share/applications/devecostudio.desktop \
+        "$out/share/applications/devecostudio.desktop" \
+        --replace-fail 'Exec=${assemble}/opt/devecostudio/bin/devecostudio.sh' "Exec=$out/bin/devecostudio"
+    '';
+
   assemble = stdenv.mkDerivation {
     inherit pname version outputs meta;
 
@@ -228,6 +274,9 @@ let
       # Ignore the Arch /usr/bin links, including the unconditional hdc.
       mkdir -p "$out/opt" "$out/bin" "$cli/bin"
       mv "$stage/opt/devecostudio" "$app"
+      # The Mac bundle's CodeGenie has the same plugin ID as the optional
+      # Linux package but only ships a Darwin LanceDB binding.
+      rm -rf "$app/plugins/deveco-code-plugin"
       install -Dm644 "$stage/usr/share/applications/devecostudio.desktop" "$desktop"
       substituteInPlace "$desktop" "$app/bin/"{devecostudio,install-extra-sdk,patch-extra-sdk}.sh \
         "$app/plugins/app-analyzer/lib/python/bin/python3" \
@@ -268,6 +317,7 @@ let
       test ! -e "$out/usr"
       test ! -e "$out/etc"
       app="$out/opt/devecostudio"
+      test ! -e "$app/plugins/deveco-code-plugin"
       grep -Fx "Exec=$app/bin/devecostudio.sh" "$out/share/applications/devecostudio.desktop"
       if grep -E '^[^#]*(Library/Huawei/Sdk|-license accept)' \
         "$app/bin/devecostudio.sh" "$app/tools/bin/Emulator"; then
@@ -298,6 +348,7 @@ let
     '';
 
     passthru = {
+      inherit withPlugins;
       installMode = if ready then "install" else if archives.impure then "login" else "skip";
       installMessage = if ready then "" else if archives.impure then loginMessage else skipMessage;
       archivesReady = ready;

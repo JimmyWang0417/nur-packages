@@ -69,7 +69,7 @@ nix run .#token-monitor
 
 只用命令行时，准备 [华为下载中心](https://developer.huawei.com/consumer/cn/download/) 的 **Command Line Tools for Linux (x86)** 压缩包（表中简称 CLT）即可。仅 Studio 还需要 Mac x86 版的 IDE 资源。包和命令都不会修改 shell 启动文件，Node、Java、SDK 环境只在工具进程中设置。
 
-所有条目都可通过 flake 和 overlay 使用。其中 `ohos-sdk`、`hokit` 也对公共 NUR 开放。先核对[固定的归档名和 SHA-256](pkgs/deveco-studio/versions.json)，将所需 ZIP 以原名导入 Nix store。已有 `hdx` 登录时也可使用下面的下载命令。
+所有条目都可通过 flake 和 overlay 使用。其中 `ohos-sdk`、`hokit` 也对公共 NUR 开放。先核对[固定的归档名和 SHA-256](pkgs/deveco-studio/versions.json)，将所需 ZIP 以原名导入 Nix store。已有 `hdx` 登录时可用下面的命令下载 CLT 和 Studio。私有仓库和插件的 ZIP 需单独导入。
 
 | 软件包或输出 | 需导入的华为 ZIP | 用途 |
 | --- | --- | --- |
@@ -81,10 +81,14 @@ nix run .#token-monitor
 | [`deveco-sdk`](pkgs/deveco-command-line-tools/sdk.nix) | CLT | 在 `share/sdk/default` 下提供含 OpenHarmony 和 HMS 的 HarmonyOS SDK。 |
 | [`deveco-emulator`](pkgs/deveco-command-line-tools/emulator.nix) | CLT | 用 `hemulator -license` 查看协议。设备镜像需另行获取。 |
 | [`deveco-testing-hypium`](pkgs/deveco-testing-hypium/default.nix) | CLT | 用 `hypium-python` 执行 UI 测试。内含独立 Python 环境和 `hdc`。 |
+| [`deveco-code-plugin`](pkgs/deveco-plugins/default.nix) | DevEco Code Plugin | 在 Studio 中显示为 CodeGenie。补齐 Linux x86_64 的 LanceDB 模块。 |
+| [`deveco-ascf-plugin`](pkgs/deveco-plugins/default.nix) | ASCF Plugin | 在 Studio 中显示为 ASCF Support。提供元服务工程模板和小程序转换工具。 |
 | [`ohpm-repo`](pkgs/ohpm-repo/default.nix) | ohpm-repo | 用 `ohpm-repo install` 初始化私有仓库。服务需显式启动。 |
 | [`hdx`](pkgs/hdx/default.nix) | — | 可选下载助手。仓库使用 Wine 运行 Windows 客户端。 |
 | [`ohos-sdk`](pkgs/ohos-sdk/default.nix) | — | NUR 公共 OpenHarmony SDK，无需华为登录。见[交叉编译示例](docs/接口.md#ohos-sdk)。 |
 | [`hokit`](pkgs/hokit/default.nix) | — | NUR 桌面工具，运行 `hokit`，优先使用 PATH 中的 `hdc`，需允许非自由包。 |
+
+Linux 版移除了 Mac 安装包内置的 CodeGenie。两个插件按需启用。启用 ASCF 时，Studio 使用独立的插件目录，以便写入模板配置。详见[安装 Studio 插件](docs/接口.md#安装-studio-插件)。
 
 ```bash
 nix run .#fetch-deveco -- --component cli

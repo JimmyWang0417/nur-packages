@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from zipfile import ZipFile
 
 import update
 from deveco_archives import CLT, REPO, STUDIO
+from deveco_plugins import ASCF, CODE, LANCEDB, PLUGINS
 
 PKG = update.ROOT / "pkgs/deveco-studio"
 spec = importlib.util.spec_from_file_location("fetch_deveco", PKG / "fetch_deveco.py")
@@ -34,7 +36,7 @@ class HuaweiArchiveTests(unittest.TestCase):
     def item(self, name):
         return {"attribute": name, "file": self.path.name, "kind": "huawei-archive"}
 
-    def archive(self, name, *, current=False, bad=False):
+    def archive(self, name, *, current=False, bad=False, plugin_id=None, extra=None, native=None):
         pin = self.pins[name]
         version = pin["version"]
         if not current:
@@ -47,6 +49,22 @@ class HuaweiArchiveTests(unittest.TestCase):
                 z.writestr("command-line-tools/sdk/default/sdk-pkg.json", "{}")
             elif name == STUDIO:
                 z.writestr("studio.dmg", "")
+            elif name in PLUGINS:
+                root, jar, expected = PLUGINS[name]
+                data = BytesIO()
+                with ZipFile(data, "w") as metadata:
+                    metadata.writestr("META-INF/plugin.xml", (
+                        f"<idea-plugin><id>{plugin_id or expected}</id>"
+                        f"<version>{version}</version><vendor>Huawei</vendor></idea-plugin>"
+                    ))
+                z.writestr(f"{root}/lib/{jar}-{version}.jar", data.getvalue())
+                if extra:
+                    z.writestr(extra, "")
+                if name == CODE:
+                    db = self.pins[CODE]["lancedb"]["version"]
+                    z.writestr(f"{root}/lancedb_server/node_modules/@lancedb/lancedb/package.json",
+                               json.dumps({"name": "@lancedb/lancedb", "version": db,
+                                           "optionalDependencies": {LANCEDB: native or db}}))
             else:
                 z.writestr("package.json", json.dumps({
                     "name": "@ohos/ohpm-repo", "version": version.rsplit(".", 1)[0]
@@ -82,6 +100,50 @@ class HuaweiArchiveTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update.update_tools(self.item(REPO))
         self.assertEqual(self.path.read_text(), self.original)
+
+    def test_plugins_have_independent_pins(self):
+        expected = self.pins.copy()
+        for name in (ASCF, CODE):
+            version = self.archive(name)
+            with patch("deveco_archives.stable_release") as registry:
+                self.assertTrue(update.update_tools(self.item(name)))
+                registry.assert_not_called()
+            pins = json.loads(self.path.read_text())
+            self.assertEqual(pins[name]["version"], version)
+            expected[name] = pins[name]
+            self.assertEqual(pins, expected)
+        self.assertEqual(pins[CODE]["lancedb"], self.pins[CODE]["lancedb"])
+
+    def test_refuse_unexpected_plugin_metadata_or_layout(self):
+        for changes in ({"plugin_id": PLUGINS[ASCF][2]}, {"extra": f"{CODE}/../outside"},
+                        {"native": "latest"}, {"bad": True}):
+            with self.subTest(changes=changes):
+                self.archive(CODE, **changes)
+                with self.assertRaises(SystemExit):
+                    update.update_tools(self.item(CODE))
+                self.assertEqual(self.path.read_text(), self.original)
+
+    def test_changed_binding_requires_a_pinned_linux_release(self):
+        db = self.pins[CODE].pop("lancedb")
+        self.path.write_text(json.dumps(self.pins))
+        self.pins[CODE]["lancedb"] = db
+        version = db["version"]
+        self.archive(CODE)
+        package = {
+            "name": LANCEDB, "version": version, "os": ["linux"], "cpu": ["x64"],
+            "license": "Apache-2.0", "main": "lancedb.linux-x64-gnu.node",
+            "dist": {"tarball": f"https://registry.npmjs.org/{LANCEDB}/-/lancedb-linux-x64-gnu-{version}.tgz",
+                     "integrity": db["hash"]},
+        }
+        with patch("deveco_archives.stable_release", return_value=package) as lookup:
+            update.check_version(self.item(CODE))
+            lookup.assert_not_called()
+            package["scripts"] = {"install": "unexpected"}
+            with self.assertRaises(SystemExit):
+                update.update_tools(self.item(CODE))
+            package.pop("scripts")
+            self.assertTrue(update.update_tools(self.item(CODE)))
+        self.assertEqual(json.loads(self.path.read_text())[CODE]["lancedb"], db)
 
     def test_fetch_cli_only_and_never_execute_agreement_prompt(self):
         with patch.object(fetch, "require_credentials"), patch.object(fetch, "find_hdx", return_value="hdx"), \

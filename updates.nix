@@ -319,6 +319,16 @@
     kind = "huawei-archive";
   }
   {
+    attribute = "deveco-ascf-plugin";
+    file = "pkgs/deveco-studio/versions.json";
+    kind = "huawei-archive";
+  }
+  {
+    attribute = "deveco-code-plugin";
+    file = "pkgs/deveco-studio/versions.json";
+    kind = "huawei-archive";
+  }
+  {
     attribute = "ohpm-repo";
     file = "pkgs/deveco-studio/versions.json";
     kind = "huawei-archive";

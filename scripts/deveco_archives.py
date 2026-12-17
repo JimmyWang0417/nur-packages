@@ -9,6 +9,9 @@ import re
 import tempfile
 from zipfile import ZipFile
 
+from deveco_cli import REGISTRY, stable_release, validate_source
+from deveco_plugins import ASCF, CODE, LANCEDB, PLUGINS, verify_plugin
+
 CLT = "deveco-command-line-tools"
 STUDIO = "deveco-studio"
 REPO = "ohpm-repo"
@@ -17,6 +20,8 @@ FILENAMES = {
     CLT: re.compile(r"commandline-tools-linux-x64-" + VERSION + r"\.zip"),
     STUDIO: re.compile(r"devecostudio-mac-(?:x64-)?" + VERSION + r"\.zip", re.I),
     REPO: re.compile("ohpm-repo-" + VERSION + r"\.zip"),
+    ASCF: re.compile("ascf-plugin-" + VERSION + r"\.zip"),
+    CODE: re.compile("deveco-code-plugin-" + VERSION + r"\.zip"),
 }
 
 
@@ -24,7 +29,21 @@ def version_key(version):
     return tuple(int(part) for part in version.split("."))
 
 
-def archive_pin(name, archive, version):
+def lancedb_pin(version, current):
+    if current and current["version"] == version:
+        return current
+    package = stable_release(f"{REGISTRY}/{LANCEDB}/{version}")
+    dist = package["dist"]
+    if (package["name"] != LANCEDB or package["version"] != version
+            or package["os"] != ["linux"] or package["cpu"] != ["x64"]
+            or package["main"] != "lancedb.linux-x64-gnu.node" or package.get("scripts")
+            or package["license"] not in ("Apache 2.0", "Apache-2.0")):
+        raise SystemExit("review the LanceDB native dependency")
+    validate_source(LANCEDB, version, dist["tarball"], dist["integrity"])
+    return {"version": version, "hash": dist["integrity"]}
+
+
+def archive_pin(name, archive, version, current):
     checksum = archive.with_name(archive.name + ".sha256")
     if not checksum.is_file() or checksum.stat().st_size > 512:
         raise SystemExit(f"{archive.name}: supply Huawei's SHA-256 in {checksum.name}")
@@ -36,8 +55,13 @@ def archive_pin(name, archive, version):
         digest = hashlib.file_digest(source, "sha256").digest()
     if digest.hex() != match[1].lower():
         raise SystemExit(f"{archive.name}: SHA-256 mismatch")
+    pin = {"version": version, "name": archive.name, "hash": "sha256-" + base64.b64encode(digest).decode()}
     with ZipFile(archive) as z:
-        if name == STUDIO:
+        if name in PLUGINS:
+            native = verify_plugin(z, name, version)
+            if native:
+                pin["lancedb"] = lancedb_pin(native, current.get("lancedb"))
+        elif name == STUDIO:
             if len([x for x in z.namelist() if x.lower().endswith(".dmg")]) != 1:
                 raise SystemExit("expected a single Studio DMG")
         else:
@@ -53,18 +77,18 @@ def archive_pin(name, archive, version):
                 info = json.loads(metadata)
                 if info.get("name") != "@ohos/ohpm-repo" or info.get("version") != version.rsplit(".", 1)[0]:
                     raise SystemExit("unexpected ohpm-repo package or version")
-    return {"version": version, "name": archive.name, "hash": "sha256-" + base64.b64encode(digest).decode()}
+    return pin
 
 
 def update_archives(item, path, release_version, *, check=False):
-    """Update Studio and CLT as a pair, or update the private registry independently."""
+    """Only Studio and CLT share a release. The registry and plugins update independently."""
     pins = json.loads(path.read_text())
     name = item["attribute"]
-    names = [REPO] if name == REPO else [CLT, STUDIO]
+    names = [CLT, STUDIO] if name in (CLT, STUDIO) else [name]
     current = pins[name]["version"]
     location = os.environ.get("DEVECO_ARCHIVE_DIR")
     if not location:
-        if name == REPO:
+        if name not in (CLT, STUDIO):
             print(f"{name}: {current} (local archives only)")
         else:
             latest = release_version(item["owner"], item["repo"])
@@ -89,7 +113,7 @@ def update_archives(item, path, release_version, *, check=False):
         raise SystemExit(f"{name}: refusing incomplete or older release")
     if check:
         return False
-    verified = {key: archive_pin(key, candidates[latest][key], latest) for key in names}
+    verified = {key: archive_pin(key, candidates[latest][key], latest, pins[key]) for key in names}
     if latest == current:
         if any(pins[key] != verified[key] for key in names):
             raise SystemExit(f"{name}: archive changed without a version bump")
