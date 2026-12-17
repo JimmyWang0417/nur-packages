@@ -17,15 +17,28 @@
       forAllSystems = f: lib.mapAttrs (_: f) pkgsFor;
       publicPackages = pkgs: import ./pkgs { inherit pkgs; };
 
-      # DevEco requires a local login or installer archives.
+      # Keep locally licensed archives outside the public NUR/Cachix set.
       devEcoPackages =
         pkgs:
         let
           hdx = pkgs.callPackage ./pkgs/hdx { };
+          archives = pkgs.callPackage ./pkgs/deveco-studio/archives.nix { inherit hdx; };
+          deveco-command-line-tools = pkgs.callPackage ./pkgs/deveco-command-line-tools {
+            inherit (archives) version;
+            src = archives.cliZip;
+          };
+          inherit (deveco-command-line-tools) hdc;
         in
         {
-          inherit hdx;
-          deveco-studio = pkgs.callPackage ./pkgs/deveco-studio { inherit hdx; };
+          inherit hdx hdc deveco-command-line-tools;
+          deveco-studio = pkgs.callPackage ./pkgs/deveco-studio {
+            inherit hdx deveco-command-line-tools;
+          };
+          deveco-sdk = deveco-command-line-tools.sdk;
+          deveco-emulator = deveco-command-line-tools.emulator;
+          deveco-cli = pkgs.callPackage ./pkgs/deveco-cli { inherit deveco-command-line-tools; };
+          deveco-testing-hypium = pkgs.callPackage ./pkgs/deveco-testing-hypium { inherit hdc; };
+          ohpm-repo = pkgs.callPackage ./pkgs/ohpm-repo { };
         };
     in
     {
@@ -51,9 +64,14 @@
         pkgs:
         let
           packages = publicPackages pkgs;
+          tools = devEcoPackages pkgs;
         in
         lib.mapAttrs' (name: lib.nameValuePair "package-${name}") packages
         // lib.mapAttrs' (name: lib.nameValuePair "typora-${name}") packages.typora.tests
+        // {
+          deveco-cli = tools.deveco-cli.tests.runtime;
+          deveco-testing-hypium = tools.deveco-testing-hypium.tests.runtime;
+        }
       );
     };
 }
