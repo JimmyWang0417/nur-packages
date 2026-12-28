@@ -5,35 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  sources:
+  cc-persistence:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install pinned parsers
-        run: |
-          python -m venv "$RUNNER_TEMP/repair"
-          "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
-          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
-      - run: |
-          PYTHONPATH=scripts python - <<'PY'
-          from patches.inputs import *
-          from patches.syntax import parse
-          import traceback
-          for pkg in RULES:
-              try:
-                  for path, data in source(pkg,ROOT).items():
-                      print("Parsing", pkg, path, len(data), flush=True)
-                      try: parse(path,data)
-                      except Exception: traceback.print_exc()
-              except Exception: traceback.print_exc()
-          PY
-          git rev-parse 'HEAD^{tree}'
+      - run: nix build -L --no-link --fallback --impure --file scripts/patches/cc-tests.nix

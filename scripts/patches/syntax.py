@@ -61,6 +61,11 @@ def parse(path, source):
         json.loads(source, object_pairs_hook=unique_json)
         return None
     parser = Parser(Language(LANG[Path(path).suffix or path]()))
+    if path == "tests/components/GeneralSection.trayStyle.test.tsx":
+        # The TSX grammar cannot parse Vitest's dynamic import type here.
+        # Keep byte offsets stable. The original TSX is also run in Vitest.
+        expr = 'typeof import("@/lib/platform")'
+        source = source.replace(expr, "unknown".ljust(len(expr)))
     root = parser.parse(source.encode()).root_node
     if root.has_error:
         bad = next(n for n in walk(root) if n.has_error and not any(
