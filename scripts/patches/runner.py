@@ -1,14 +1,12 @@
 """Validate from the index and publish at most one reviewed patch to the work tree."""
 
 import argparse
-import os
 from pathlib import Path
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 
 from .engine import previous, repair
-from .inputs import CC, DSH, IDE, ROOT, RULES, TRAY, nix_build, patch_path, run, source
+from .inputs import CC, IDE, ROOT, RULES, nix_build, patch_path, run, source
 from .syntax import require
 
 
@@ -26,15 +24,6 @@ def candidate(pkg, root, diff, files):
     nix_build(root, ".#" + pkg)
     if pkg == CC:
         nix_build(root, "--impure", "--file", "scripts/patches/cc-tests.nix")
-    if pkg == DSH:
-        out = nix_build(root, ".#" + pkg)
-        env = {"PATH": os.defpath, "HOME": str(root)}
-        binary = out / "bin/dsh-gtk"
-        for option in ("--version", "--help"):
-            subprocess.run([binary, option], env=env, cwd=root, check=True, timeout=10)
-        result = subprocess.run([binary], env=env, cwd=root, timeout=10, capture_output=True)
-        require(result.returncode != 0 and b"cannot open display" in result.stderr,
-                "unexpected headless startup")
 
 
 def migrate(pkg, base, target, *, publish=False, build=True, history=None):

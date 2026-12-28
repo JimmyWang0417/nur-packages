@@ -129,6 +129,8 @@ def github(pkg, directory):
         result["analysis"] = "upstream adoption, review removal"
     except ValueError as err:
         result["analysis"] = "quarantined: " + str(err)
+    for message in logs:
+        print(pkg, message.replace("\n", " ")[:240])
     (directory / (pkg + ".analysis.txt")).write_text("\n".join(logs))
     return result
 

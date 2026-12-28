@@ -3,7 +3,7 @@
 import unittest
 
 from .contracts import observe
-from .engine import Absorbed, apply, protect, repair
+from .engine import Absorbed, apply, protect, refresh, repair
 from .inputs import CC, DSH, IDE, PANEL, ROOT, RULES, TRAY, patch_path, source
 from .intent import dsh
 from .syntax import Refuse
@@ -31,7 +31,8 @@ class Contracts(unittest.TestCase):
                 label, result = repair(pkg, files, files, patch,
                                        lambda diff, src: checked.append(src))
                 self.assertEqual(result, patch)
-                self.assertEqual(checked, [expected])
+                self.assertIn(expected, checked)
+                self.assertEqual(len(checked), 2 if pkg == DSH else 1)
                 self.assertEqual(label, "context")
                 changed = mutate(expected, path, old, new)
                 with self.assertRaises(ValueError):
@@ -41,6 +42,20 @@ class Contracts(unittest.TestCase):
                 with self.assertRaises(Absorbed):
                     repair(pkg, files, expected, patch, self.fail)
                 print(f"{pkg} rejected mutation and recognized upstream adoption")
+
+    def test_reuse_a_prior_resolution_only_after_revalidation(self):
+        original = source(DSH, ROOT)
+        new = mutate(original, "dsh-gtk.c", "static void load_with_token(void) {",
+                     "static void load_with_token(void) {\n    /* moved code */")
+        known = refresh(new, dsh(new))
+        tampered = known.replace("!= 0) return;", "== 0) return;")
+        validated = []
+        name, diff = repair(DSH, original, new, (ROOT/patch_path(DSH)).read_text(),
+                            lambda p, _: validated.append(p),
+                            [("invalid", tampered), ("verified", known)])
+        self.assertEqual(name, "history verified")
+        self.assertIn(diff, validated)
+        self.assertNotIn(tampered, validated)
 
     def test_guard_is_first_even_after_rename(self):
         original = source(DSH, ROOT)["dsh-gtk.c"]

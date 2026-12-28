@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from .inputs import BACK, CC, DEFAULT, DSH, IDE, LOCALES, PANEL, TRAY
-from .intent import FIELDS, GUARD, defaults, token_function
+from .intent import FIELDS, GUARD, POSIX_GUARD, defaults, token_function
 from .syntax import function, parse, require, spelling
 
 
@@ -28,11 +28,11 @@ def tray(files):
 @lru_cache(maxsize=4)
 def guard_probe(guard):
     # Only compile the exact reviewed guard with a fake token reader.
-    require(guard == GUARD, "token guard must precede every read")
+    require(guard in (GUARD, POSIX_GUARD), "token guard must precede every read")
     code = r'''
 #include <stdio.h>
 #include <string.h>
-#define g_strcmp0 strcmp
+static int g_strcmp0(const char *a, const char *b) { return a ? strcmp(a, b) : -1; }
 #define DEFAULT_URL "http://127.0.0.1:3080/"
 static int reads;
 static void load(const char *base_url) {
@@ -40,7 +40,7 @@ static void load(const char *base_url) {
     reads++;
 }
 int main(void) {
-    load("https://example.invalid/"); load(DEFAULT_URL "?x");
+    load(NULL); load("https://example.invalid/"); load(DEFAULT_URL "?x");
     load("http://127.0.0.1:3080.evil.invalid/"); printf("%d ", reads);
     load(DEFAULT_URL); printf("%d", reads);
 }

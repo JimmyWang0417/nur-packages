@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from .contracts import observe
 from .inputs import CC, DSH, IDE, RULES, TRAY, patch_path, run
-from .intent import regenerate
+from .intent import GUARD, POSIX_GUARD, dsh, regenerate
 from .syntax import Refuse, port, require
 
 
@@ -79,7 +79,9 @@ def protect(pkg, old, patched, new, result):
     if pkg in (TRAY, DSH):
         # A clean merge may still put a guard after token access or touch a
         # different test. Independently reconstruct the allowed edits.
-        require(result == regenerate(pkg, old, patched, new), "unexpected change outside policy")
+        expected = regenerate(pkg, old, patched, new)
+        require(result == expected or (pkg == DSH and result == dsh(new, POSIX_GUARD)),
+                "unexpected change outside policy")
     elif pkg in (CC, IDE):
         for path in old:
             def changes(a, b):
@@ -88,7 +90,7 @@ def protect(pkg, old, patched, new, result):
                     "unreviewed payload in " + path)
 
 
-def select(candidates, validate, log):
+def select(candidates, validate, log, *, equivalent=lambda files: files):
     def check(item):
         source, diff, files = item
         try:
@@ -100,7 +102,9 @@ def select(candidates, validate, log):
     with ThreadPoolExecutor(max_workers=2) as pool:
         passed = [item for item in pool.map(check, candidates) if item]
     require(passed, "no candidate passed all checks")
-    require(all(files == passed[0][2] for _, _, files in passed), "conflicting validated repairs")
+    reference = equivalent(passed[0][2])
+    require(all(equivalent(files) == reference for _, _, files in passed),
+            "conflicting validated repairs")
     return passed[0][:2]
 
 
@@ -123,13 +127,15 @@ def repair(pkg, old, new, patch, validate, history=(), log=print):
         return {p: port(p, old[p], patched[p], new[p], symbols) for p in old}
     attempts = [
         ("context", lambda: apply(new, patch, relax=True)),
+        *(("history " + key, lambda diff=diff: apply(new, diff, relax=True))
+          for key, diff in history),
         ("three-way", lambda: merge(old, patched, new)),
         ("AST", lambda: structural(False)),
         ("symbols", lambda: structural(True)),
         ("intent", lambda: regenerate(pkg, old, patched, new)),
-        *(("history " + key, lambda diff=diff: apply(new, diff, relax=True))
-          for key, diff in history),
     ]
+    if pkg == DSH and "#include <string.h>" in new["dsh-gtk.c"]:
+        attempts.append(("POSIX token guard", lambda: dsh(new, POSIX_GUARD)))
     candidates = {}
     for label, generate in attempts:
         try:
@@ -150,4 +156,9 @@ def repair(pkg, old, new, patch, validate, history=(), log=print):
             log(f"{label} ready for isolated validation ({digest[:12]})")
         except (ValueError, subprocess.SubprocessError) as err:
             log(f"{label} refused: {err}")
-    return select(list(candidates.values()), validate, log)
+    def equivalent(files):
+        # Only the two reviewed, executable allow-list guards are interchangeable.
+        if pkg == DSH:
+            return files["dsh-gtk.c"].replace(POSIX_GUARD, GUARD)
+        return files
+    return select(list(candidates.values()), validate, log, equivalent=equivalent)

@@ -44,6 +44,8 @@ HELPERS = r'''    fn managed() -> Settings {
 '''
 GUARD = 'if (g_strcmp0(base_url, DEFAULT_URL) != 0) return;'
 
+POSIX_GUARD = 'if (base_url == NULL || strcmp(base_url, DEFAULT_URL) != 0) return;'
+
 
 def defaults(config):
     root = parse("src/config.rs", config)
@@ -102,15 +104,15 @@ def token_function(root):
     return fn
 
 
-def dsh(files):
+def dsh(files, guard=GUARD):
     src = files["dsh-gtk.c"]
     root = parse("dsh-gtk.c", src)
     token = token_function(root).child_by_field_name("body")
     main = function(root, "main")
-    require(GUARD not in src and "gtk_init_check(" not in src, "partial upstream GTK fix")
+    require(GUARD not in src and POSIX_GUARD not in src and "gtk_init_check(" not in src, "partial upstream GTK fix")
     edits = [(token.start_byte + 1, token.start_byte + 1,
               "\n    /* Never forward a local session token to a user-supplied server. */\n    "
-              + GUARD)]
+              + guard)]
     connect = 'g_signal_connect(indicator, "activate", G_CALLBACK(on_indicator_activate), NULL);'
     def statement(scope, pattern):
         return one((n for n in walk(scope) if n.type == "expression_statement"
