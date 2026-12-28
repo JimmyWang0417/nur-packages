@@ -8,6 +8,11 @@ import sys
 import update
 
 
+# Keep ordinary updaters independent of optional parser dependencies.
+REPAIR = {"paseo-tray": "manual-daemon.patch", "dsh-gtk": "local-session.patch",
+          "cc-switch": "linux-quick-panel-toggle.patch"}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=update.ROOT, text=True)
 
@@ -47,6 +52,13 @@ def update_package(item):
     if not changed <= allowed or any(not path.startswith("pkgs/") for path in changed):
         raise SystemExit(f"{name}: unexpected update paths: {sorted(changed)}")
     targets = build_targets(item)
+    if not code and changed and name in REPAIR:
+        phase = "patch validation"
+        allowed.add(f"pkgs/{name}/{REPAIR[name]}")
+        code = run_step([sys.executable, "-m", "scripts.patches.runner", name], "95m")
+        changed = set(git("diff", "--no-renames", "--name-only", "-z").split("\0")) - {""}
+        if not changed <= allowed:
+            raise SystemExit(f"{name}: unexpected patch paths: {sorted(changed)}")
     if not code and changed and targets:
         phase = "build"
         code = run_step([

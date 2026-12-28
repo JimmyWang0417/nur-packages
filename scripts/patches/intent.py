@@ -91,10 +91,21 @@ def tray(files):
     return {"src/config.rs": changed, "src/state.rs": rewrite(state, edits)}
 
 
+def token_function(root):
+    # The callback may move or be renamed. Require one reader and a real
+    # call from the HTTP response handler, not an occurrence in a comment.
+    name, fn = one(((name, fn) for name, fn in functions(root)
+                    if 'g_getenv("DSH_WEB_TOKEN")' in spelling(fn)), "session token reader")
+    response = function(root, "on_resource_finished")
+    one((n for n in walk(response) if n.type == "call_expression"
+         and spelling(n.child_by_field_name("function")) == name), "401 callback")
+    return fn
+
+
 def dsh(files):
     src = files["dsh-gtk.c"]
     root = parse("dsh-gtk.c", src)
-    token = function(root, "load_with_token").child_by_field_name("body")
+    token = token_function(root).child_by_field_name("body")
     main = function(root, "main")
     require(GUARD not in src and "gtk_init_check(" not in src, "partial upstream GTK fix")
     edits = [(token.start_byte + 1, token.start_byte + 1,

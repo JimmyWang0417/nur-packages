@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  contracts:
+  probes:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -23,13 +23,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/repair"
           "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
           echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
-      - run: |
-          PYTHONPATH=scripts python - <<'PY'
-          from patches.runner import *
-          import traceback
-          for pkg in RULES:
-              try:
-                  migrate(pkg,ROOT,ROOT,build=pkg in (IDE, DSH))
-              except Exception: traceback.print_exc()
-          PY
-      - run: PYTHONPATH=scripts python -m patches.replay
+      - run: python -m unittest discover -s scripts -p 'test_update_*.py' -v
+      - run: python -m unittest -v scripts.patches.test_contracts
+      - if: always()
+        run: python -m scripts.patches.replay --dry-run

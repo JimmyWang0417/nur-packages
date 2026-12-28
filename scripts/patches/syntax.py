@@ -5,7 +5,6 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 import json
 from pathlib import Path
-import re
 
 from tree_sitter import Language, Parser
 import tree_sitter_bash
@@ -125,10 +124,8 @@ def bindings(before, after):
     require(all(len(s) == 1 for s in (*refs.values(), *inverse.values())),
             "ambiguous symbol references")
     names = {x: next(iter(s)) for x, s in refs.items()}
-    for old, new in [(before, after)]:
-        a, b = (n.child_by_field_name("parameters") for n in (old, new))
-        if a is None or b is None:
-            continue
+    a, b = (n.child_by_field_name("parameters") for n in (before, after))
+    if a is not None and b is not None:
         for param in a.named_children:
             key = param.child_by_field_name("pattern")
             if key is None or spelling(key) not in names:

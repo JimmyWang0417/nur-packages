@@ -9,8 +9,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from .inputs import BACK, CC, DEFAULT, DSH, IDE, LOCALES, PANEL, TRAY
-from .intent import FIELDS, GUARD, defaults
-from .syntax import function, parse, require, spelling, walk
+from .intent import FIELDS, GUARD, defaults, token_function
+from .syntax import function, parse, require, spelling
 
 
 def tray(files):
@@ -57,7 +57,7 @@ int main(void) {
 def gtk(files):
     src = files["dsh-gtk.c"]
     root = parse("dsh-gtk.c", src)
-    token = function(root, "load_with_token").child_by_field_name("body")
+    token = token_function(root).child_by_field_name("body")
     first = next((n for n in token.named_children if n.type != "comment"), None)
     require(first and src.count("DSH_WEB_TOKEN") == spelling(token).count("DSH_WEB_TOKEN") == 1
             and src.count("read_token_from_journal()") == 1
