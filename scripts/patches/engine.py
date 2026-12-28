@@ -29,7 +29,10 @@ def apply(files, diff, relax=False):
             (root/p).write_text(data)
         args = ["git", "apply", "--whitespace=nowarn"]
         if relax:
-            args.append("--ignore-space-change")
+            # Even a full-context hunk touching line 1 can move after a
+            # header is added. Keep the supplied context and verify the
+            # regenerated patch with strict git apply before returning it.
+            args.extend(["--ignore-space-change", "--unidiff-zero"])
         r = subprocess.run(args, input=diff, text=True, cwd=root, capture_output=True, timeout=15)
         require(r.returncode == 0, r.stderr[:180] or "patch did not apply")
         require({str(p.relative_to(root)) for p in root.rglob("*") if not p.is_dir()}

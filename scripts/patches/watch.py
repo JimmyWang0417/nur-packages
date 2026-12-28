@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -27,7 +28,7 @@ def digest(text):
     return sha256(text.encode()).hexdigest()
 
 
-def fetch(url, optional=False):
+def read_url(url, optional):
     request = Request(url, headers={"User-Agent": "nur-packages patch audit"})
     try:
         with urlopen(request, timeout=25) as response:
@@ -38,6 +39,16 @@ def fetch(url, optional=False):
         if optional and exc.code == 404:
             return None
         raise
+
+
+def fetch(url, optional=False):
+    for attempt in range(3):
+        try:
+            return read_url(url, optional)
+        except OSError as exc:
+            if attempt == 2 or getattr(exc, "code", None) in (403, 404):
+                raise
+            time.sleep(2**attempt)
 
 
 def aur_metadata(info, script, local):
@@ -162,7 +173,8 @@ def main():
                     report.append("  - Channel expression differs from the flake lock.")
             except (ValueError, OSError, subprocess.SubprocessError, IndexError) as exc:
                 report.append(f"- {kind} unavailable · {type(exc).__name__}, retained prior data")
-                print(f"::warning::{key} unavailable ({type(exc).__name__})")
+                print(f"::warning::{key} unavailable ({type(exc).__name__} "
+                      f"{getattr(exc, 'code', '')})")
                 missing.append(key)
     state.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:

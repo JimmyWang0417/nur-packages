@@ -137,10 +137,24 @@ def bindings(before, after):
     return {k: v for k, v in names.items() if k != v}
 
 
+def owner(fn):
+    node = fn.parent
+    while node is not None:
+        if node.type in ("impl_item", "mod_item", "class_declaration"):
+            def key(field):
+                value = node.child_by_field_name(field)
+                return spelling(value) if value else None
+            return node.type, key("type"), key("trait"), key("name")
+        node = node.parent
+    return None
+
+
 def counterpart(name, old, root):
     pool = list(functions(root))
     same = [n for label, n in pool if label == name]
     if same:
+        if len(same) > 1:
+            same = [n for n in same if owner(n) == owner(old)]
         return one(same, name)
     body = old.child_by_field_name("body")
     require(body is not None, "missing body")
