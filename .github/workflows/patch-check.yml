@@ -1,23 +1,39 @@
-name: Check patch inputs
+name: Patch contracts
 on:
   push:
     branches: [verify/patch-repair]
 permissions:
   contents: read
 jobs:
-  inspect:
+  sources:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install pinned parsers
+        run: |
+          python -m venv "$RUNNER_TEMP/repair"
+          "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
+          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
       - run: |
-          python -m pip download --only-binary=:all: --no-deps -d /tmp/wheels tree-sitter==0.25.2 tree-sitter-rust==0.24.0 tree-sitter-c==0.24.1 tree-sitter-typescript==0.23.2 tree-sitter-bash==0.25.0
-          sha256sum /tmp/wheels/*
-      - run: |
-          for pkg in paseo-tray-git paseo-tray cc-switch dsh-gtk devecostudio devecostudio-linux deveco-studio; do
-            echo "PKG $pkg"
-            curl -fsSL --max-time 15 "https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=$pkg" | head -c 900
-            echo
-          done
-          curl -fsSL --max-time 20 'https://aur.archlinux.org/rpc/v5/search/deveco' | head -c 1800
+          PYTHONPATH=scripts python - <<'PY'
+          from patches.inputs import *
+          from patches.syntax import parse
+          import traceback
+          for pkg in RULES:
+              try:
+                  for path, data in source(pkg,ROOT).items():
+                      print("Parsing", pkg, path, len(data), flush=True)
+                      try: parse(path,data)
+                      except Exception: traceback.print_exc()
+              except Exception: traceback.print_exc()
+          PY
+          git rev-parse 'HEAD^{tree}'
