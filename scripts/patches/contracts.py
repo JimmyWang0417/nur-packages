@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from .inputs import BACK, CC, DEFAULT, DSH, IDE, LOCALES, PANEL, TRAY
-from .intent import FIELDS, GUARD, POSIX_GUARD, defaults, token_function
+from .intent import FIELDS, GUARD, POSIX_GUARD, activation, defaults, token_function
 from .syntax import function, parse, require, spelling
 
 
@@ -58,9 +58,11 @@ def gtk(files):
     src = files["dsh-gtk.c"]
     root = parse("dsh-gtk.c", src)
     token = token_function(root).child_by_field_name("body")
+    activation(root)
     first = next((n for n in token.named_children if n.type != "comment"), None)
     require(first and src.count("DSH_WEB_TOKEN") == spelling(token).count("DSH_WEB_TOKEN") == 1
             and src.count("read_token_from_journal()") == 1
+            and src.count("#define DEFAULT_URL") == 1 and "#undef DEFAULT_URL" not in src
             and '#define DEFAULT_URL "http://127.0.0.1:3080/"' in src,
             "changed token source or destination")
     main = spelling(function(root, "main"))

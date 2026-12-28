@@ -59,9 +59,11 @@ class Contracts(unittest.TestCase):
 
     def test_guard_is_first_even_after_rename(self):
         original = source(DSH, ROOT)["dsh-gtk.c"]
-        files = {"dsh-gtk.c": original.replace("load_with_token", "retry_session")}
+        renamed = original.replace("on_indicator_activate", "activate_window")
+        files = {"dsh-gtk.c": renamed.replace("load_with_token", "retry_session")}
         candidate = dsh(files)
         self.assertEqual(observe(DSH, candidate), "0 1")
+        self.assertIn("G_CALLBACK(activate_window)", candidate["dsh-gtk.c"])
         with self.assertRaises(Refuse):
             observe(DSH, mutate(candidate, "dsh-gtk.c", "if (g_strcmp0(base_url",
                                 'g_getenv("DSH_WEB_TOKEN"); if (g_strcmp0(base_url'))

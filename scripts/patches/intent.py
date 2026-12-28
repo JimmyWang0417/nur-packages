@@ -104,6 +104,18 @@ def token_function(root):
     return fn
 
 
+def activation(root):
+    prefix = 'g_signal_connect(indicator, "activate", G_CALLBACK('
+    signal = one((n for n in walk(root) if n.type == "expression_statement"
+                  and spelling(n).startswith(prefix)), "indicator activation")
+    name = spelling(signal).removeprefix(prefix).removesuffix("), NULL);")
+    require(name.isidentifier(), "indirect indicator callback")
+    handler = function(root, name)
+    require("AppIndicator *" in spelling(handler) and "gpointer" in spelling(handler),
+            "unexpected indicator callback signature")
+    return signal
+
+
 def dsh(files, guard=GUARD):
     src = files["dsh-gtk.c"]
     root = parse("dsh-gtk.c", src)
@@ -113,11 +125,11 @@ def dsh(files, guard=GUARD):
     edits = [(token.start_byte + 1, token.start_byte + 1,
               "\n    /* Never forward a local session token to a user-supplied server. */\n    "
               + guard)]
-    connect = 'g_signal_connect(indicator, "activate", G_CALLBACK(on_indicator_activate), NULL);'
+    handler = activation(root)
+    connect = spelling(handler)
     def statement(scope, pattern):
         return one((n for n in walk(scope) if n.type == "expression_statement"
                     and spelling(n) == pattern), pattern)
-    handler = statement(root, connect)
     edits.append((handler.start_byte, handler.end_byte,
                   '/* Older Ayatana versions only expose a secondary activation target. */\n'
                   '    if (g_signal_lookup("activate", G_OBJECT_TYPE(indicator)) != 0)\n'
