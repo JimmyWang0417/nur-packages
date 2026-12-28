@@ -32,6 +32,11 @@ def fixed_output(root, attr):
     target = ".#cc-switch." + attr
     drv = subprocess.check_output(["nix", "eval", "--raw", target + ".drvPath"],
                                   text=True, cwd=root, timeout=90)
+    if attr == "cargoDeps" and drv.endswith("-vendor.drv"):
+        # fetchCargoVendor hashes its staging input, then normalizes it.
+        inputs = subprocess.check_output(["nix-store", "--query", "--references", drv],
+                                         cwd=root, text=True, timeout=60).splitlines()
+        [drv] = [ref for ref in inputs if ref.endswith("-vendor-staging.drv")]
     r = subprocess.run(["nix", "build", "--no-link", "--no-write-lock-file", target],
                        cwd=root, text=True, capture_output=True, timeout=900)
     # Accept a hash only from this exact derivation, then require a clean

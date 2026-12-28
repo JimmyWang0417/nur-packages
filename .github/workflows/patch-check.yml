@@ -35,3 +35,31 @@ jobs:
           python -m scripts.patches.runner cc-switch
           git diff --stat
           git diff --check
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install pinned parsers
+        run: |
+          python -m venv "$RUNNER_TEMP/repair"
+          "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
+          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
+      - run: python -m unittest discover -s scripts -p 'test_update_*.py' -v
+      - run: python -m unittest -v scripts.patches.test_engine scripts.patches.test_contracts
+      - name: Build GTK alternatives and public IDE layout
+        run: |
+          python - <<'PY'
+          from scripts.patches.runner import ROOT, migrate
+          for name in ("dsh-gtk", "deveco-studio"):
+              migrate(name, ROOT, ROOT)
+          PY
