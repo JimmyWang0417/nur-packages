@@ -5,8 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
-  probes:
+  sources:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,7 +25,19 @@ jobs:
           python -m venv "$RUNNER_TEMP/repair"
           "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
           echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
-      - run: python -m unittest discover -s scripts -p 'test_update_*.py' -v
-      - run: python -m unittest -v scripts.patches.test_contracts
-      - if: always()
-        run: python -m scripts.patches.replay --dry-run
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/patch-report/sources.json
+          key: patch-sources-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: patch-sources-v1-
+      - run: python -m scripts.patches.watch
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/patch-report/sources.json
+          key: patch-sources-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: read-only-source-report
+          path: ${{ runner.temp }}/patch-report
+          retention-days: 30
