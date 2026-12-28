@@ -1,6 +1,7 @@
 """Validate from the index and publish at most one reviewed patch to the work tree."""
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -15,7 +16,7 @@ def snapshot(path):
     run("git", "checkout-index", "--all", "--prefix=" + str(path) + "/")
 
 
-def candidate(pkg, root, diff, files):
+def candidate(pkg, root, diff):
     (root / patch_path(pkg)).write_text(diff)
     if pkg == IDE:
         # No archive acquisition. Validate the public packaging input in Nix.
@@ -32,18 +33,22 @@ def migrate(pkg, base, target, *, publish=False, build=True, history=None):
     original = source(pkg, base)
     upstream = source(pkg, target) if base != target else original
 
-    def check(diff, files):
+    def check(diff, _files):
         if not build:
             return
         with TemporaryDirectory() as tmp:
             tree = Path(tmp) / "project"
             shutil.copytree(target, tree, symlinks=True, ignore=shutil.ignore_patterns(".git"))
-            candidate(pkg, tree, diff, files)
+            candidate(pkg, tree, diff)
 
     require(not publish or build, "cannot publish a dry run")
     label, diff = repair(pkg, original, upstream, patch, check,
                          previous(pkg) if history is None else history)
-    print(f"{pkg} validated via {label}", flush=True)
+    stage = "built and validated" if build else "source checks only"
+    print(f"{pkg} {stage} via {label}", flush=True)
+    if publish and (output := os.environ.get("GITHUB_STEP_SUMMARY")):
+        with open(output, "a", encoding="utf-8") as report:
+            print(f"- {pkg} passed isolated checks via {label}", file=report)
     if publish:
         require(pkg != IDE, "licensed IDE build required")
         require((ROOT/path).read_text() == patch, "patch changed concurrently")
@@ -69,4 +74,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", choices=RULES)
     args = parser.parse_args()
-    update(args.package)
+    try:
+        update(args.package)
+    except Exception as exc:
+        if output := os.environ.get("GITHUB_STEP_SUMMARY"):
+            message = str(exc).splitlines()[0][:240] if str(exc) else type(exc).__name__
+            with open(output, "a", encoding="utf-8") as report:
+                print(f"- {args.package} kept unchanged — {message}", file=report)
+        raise

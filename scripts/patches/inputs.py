@@ -50,7 +50,7 @@ def run(*cmd, cwd=ROOT, timeout=120, **kwargs):
 
 def nix_build(root, *args, timeout=2400):
     return Path(run("nix", "build", "--no-write-lock-file", "--fallback", "--no-link",
-                    "--print-out-paths", *args, cwd=root, timeout=timeout).strip().splitlines()[0])
+                    "--print-out-paths", "--print-build-logs", *args, cwd=root, timeout=timeout).strip().splitlines()[0])
 
 
 def read_files(pkg, directory):

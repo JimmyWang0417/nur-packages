@@ -31,6 +31,12 @@ class Engine(unittest.TestCase):
         self.assertEqual(port("a.rs", a+b, a.replace("start", "stop")+b, b+a),
                          b+a.replace("start", "stop"))
 
+    def test_same_named_methods_have_distinct_owners(self):
+        a = "impl Default for A {\n    fn default() -> Self {\n        build()\n    }\n}\n"
+        b = a.replace("for A", "for B")
+        changed = a.replace("build()", "build_safe()")
+        self.assertEqual(port("a.rs", a+b, changed+b, b+a), b+changed)
+
     def test_rename_field_function_reorder_parameters_and_add_argument(self):
         a = "fn save(s: Settings, flag: bool) {\n    s.visible = flag;\n}\n"
         c = "fn store(mode: bool, cfg: Settings, id: i32) {\n    cfg.shown = mode;\n}\n"

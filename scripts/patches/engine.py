@@ -158,7 +158,8 @@ def repair(pkg, old, new, patch, validate, history=(), log=print):
             candidates[digest] = label, diff, files
             log(f"{label} ready for isolated validation ({digest[:12]})")
         except (ValueError, subprocess.SubprocessError) as err:
-            log(f"{label} refused: {err}")
+            reason = " ".join(str(err).splitlines())[:300]
+            log(f"{label} refused: {reason}")
     def equivalent(files):
         # Only the two reviewed, executable allow-list guards are interchangeable.
         if pkg == DSH:

@@ -19,7 +19,7 @@ def git(*args):
 
 def build_targets(item):
     target = ".#" + item["attribute"]
-    if item["kind"] == "cc-switch":
+    if item["attribute"] in REPAIR:
         return [target]
     if item["kind"] == "typora-plugin":
         return [target, *(target + ".tests." + test for test in ("layout", "runtime", "gui"))]

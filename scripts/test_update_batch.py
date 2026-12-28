@@ -161,6 +161,7 @@ class BatchTests(unittest.TestCase):
 
     def test_existing_validation_targets(self):
         self.assertEqual(batch.build_targets(rule("plain")), [])
+        self.assertEqual(batch.build_targets(rule("cc-switch", "cc-switch")), [".#cc-switch"])
         self.assertEqual(batch.build_targets(rule("tag", tagPrefix="")), [".#tag"])
         self.assertEqual(batch.build_targets(rule("sdk", "ohos-sdk")), [".#sdk"])
         for kind in ("deveco-cli", "deveco-hypium"):

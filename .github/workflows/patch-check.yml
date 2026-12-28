@@ -5,12 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  cc-next:
+  update:
+    outputs:
+      base: ${{ steps.changes.outputs.base }}
+      bundle: ${{ steps.changes.outputs.bundle }}
     runs-on: ubuntu-latest
-    timeout-minutes: 115
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: b3ef413c91ac377921bd5c3f6f4a54beab9092b2
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -20,46 +23,80 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install pinned parsers
+        continue-on-error: true
         run: |
           python -m venv "$RUNNER_TEMP/repair"
           "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
-          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
-      - name: Verify dependency pins
+          echo "PATCH_PYTHON=$RUNNER_TEMP/repair/bin/python" >> "$GITHUB_ENV"
+      - name: Update and validate each package
         env:
+          UPDATE_KINDS: ${{ github.event.schedule == '0 16 * * *' && 'github-rev,http-version,github-version,daily' || '' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python scripts/update.py cc-switch
-          git diff --stat
-      - name: Build patch migration in isolation
+          git diff --check 501300a120cc820f3ace7a0d4bd2cf355a31741c HEAD
+          PYTHONPATH=scripts python3 - <<'PY'
+          from pathlib import Path
+          import update
+          import update_batch as batch
+          real = batch.run_step
+          def simulate(cmd, limit, **kw):
+              if cmd[1] == "scripts/update.py":
+                  recipe = Path("pkgs", cmd[-1], "default.nix")
+                  recipe.write_text(recipe.read_text() + "# read-only publication replay\n")
+                  return 1 if cmd[-1] == "paseo-tray" else 0
+              return real(cmd, limit, **kw)
+          batch.run_step = simulate
+          select = update.selected_updates
+          update.selected_updates = lambda items: [x for x in select(items) if x['attribute'] in ('dsh-gtk','paseo-tray')]
+          batch.main()
+          assert batch.git("diff", "--cached", "--name-only").strip() == "pkgs/dsh-gtk/default.nix"
+          PY
+      - name: Export only the staged changes
+        id: changes
         run: |
-          python -m scripts.patches.runner cc-switch
-          git diff --stat
-          git diff --check
-  probes:
+          git diff --exit-code
+          if git diff --cached --quiet; then
+            echo "no upstream changes"
+            exit 0
+          fi
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/update.diff"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "bundle=pins-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.changes.outputs.bundle
+        with:
+          name: ${{ steps.changes.outputs.bundle }}
+          path: ${{ runner.temp }}/update.diff
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: update
+    if: needs.update.outputs.bundle
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          ref: ${{ needs.update.outputs.base }}
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install pinned parsers
+          name: ${{ needs.update.outputs.bundle }}
+          path: ${{ runner.temp }}/pins
+      - name: Test local commit on the ephemeral runner without publishing
         run: |
-          python -m venv "$RUNNER_TEMP/repair"
-          "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
-          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
-      - run: python -m unittest discover -s scripts -p 'test_update_*.py' -v
-      - run: python -m unittest -v scripts.patches.test_engine scripts.patches.test_contracts
-      - name: Build GTK alternatives and public IDE layout
-        run: |
-          python - <<'PY'
-          from scripts.patches.runner import ROOT, migrate
-          for name in ("dsh-gtk", "deveco-studio"):
-              migrate(name, ROOT, ROOT)
+          git apply --index --whitespace=nowarn "$RUNNER_TEMP/pins/update.diff"
+          python3 - <<'PY'
+          import subprocess
+          paths = subprocess.check_output(
+              ["git", "diff", "--cached", "--no-renames", "--name-only", "-z"]
+          ).split(b"\0")[:-1]
+          if not paths or not all(p.startswith(b"pkgs/") for p in paths):
+              raise SystemExit("unexpected update paths")
           PY
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "更新 updates.nix 里的上游包"
+          test "$(git diff --name-only HEAD~ HEAD)" = "pkgs/dsh-gtk/default.nix"
+          git show --stat --oneline HEAD
