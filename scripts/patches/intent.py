@@ -31,6 +31,11 @@ HELPERS = r'''    fn managed() -> Settings {
         let settings: Settings = toml::from_str("").unwrap();
         assert_eq!(settings, Settings::default());
         assert!(!settings.auto_start_daemon && !settings.auto_stop_daemon);
+        let (_, fx) = update(&state(settings.clone()), polled(Status::Stopped));
+        assert!(fx.is_empty(), "default must not start the daemon");
+        let (active, _) = update(&state(settings), polled(Status::Running));
+        let (_, fx) = update(&active, Event::Terminate);
+        assert_eq!(fx, [Effect::Exit], "default must leave a running daemon alone");
         let explicit: Settings =
             toml::from_str("auto_start_daemon=true\nauto_stop_daemon=true").unwrap();
         assert_eq!(explicit, managed());

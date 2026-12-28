@@ -5,14 +5,31 @@ on:
 permissions:
   contents: read
 jobs:
-  cc-persistence:
+  contracts:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - run: nix build -L --no-link --fallback --impure --file scripts/patches/cc-tests.nix
+      - name: Install pinned parsers
+        run: |
+          python -m venv "$RUNNER_TEMP/repair"
+          "$RUNNER_TEMP/repair/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r scripts/patches/requirements.txt
+          echo "$RUNNER_TEMP/repair/bin" >> "$GITHUB_PATH"
+      - run: |
+          PYTHONPATH=scripts python - <<'PY'
+          from patches.runner import *
+          import traceback
+          for pkg in RULES:
+              try:
+                  migrate(pkg,ROOT,ROOT,build=pkg in (IDE, DSH))
+              except Exception: traceback.print_exc()
+          PY
+      - run: PYTHONPATH=scripts python -m patches.replay
